@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="robots" content="noindex, nofollow">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RT Billing Preview</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <h1>RT Billing Preview <span class="test-badge">Test build</span></h1>
+      <p class="note">Synthetic data only. Files stay in this browser.</p>
+    </div>
+    <div id="user-bar" class="user-bar" hidden>
+      <span>Signed in as <strong id="signed-in-user"></strong></span>
+      <button id="sign-out" type="button">Sign out</button>
+    </div>
+  </header>
+  <main id="app">
+    <section class="engine">
+      <span id="status" class="status" data-state="loading" role="status" aria-live="polite">Loading the billing engine...</span>
+    </section>
+
+    <section id="login" class="card" hidden>
+      <h2>Sign in</h2>
+      <p class="test-banner">This is a test build. Use only the synthetic sample PDFs, never real patient records.</p>
+      <p id="login-hint" class="login-hint" hidden>Test account: <code id="hint-email"></code>, password <code id="hint-password"></code></p>
+      <form id="login-form" novalidate>
+        <label for="login-email">Email</label>
+        <input id="login-email" name="email" type="email" autocomplete="username" required>
+        <label for="login-password">Password</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+        <button id="login-submit" type="submit">Sign in</button>
+      </form>
+    </section>
+
+    <section id="drop-zone" class="card drop-zone" hidden>
+      <h2>Drop the month's PDFs</h2>
+      <p>Drop a month's treatment-record PDFs here (one file or several) to see what the engine bills.</p>
+      <p id="drop-wait" class="note">The billing engine is loading. You can drop a file once the status says Ready.</p>
+      <p class="note">Sample PDFs to try: <a href="samples/month_clean.pdf" download>month_clean.pdf</a>, <a href="samples/chest_pt_no_vitals.pdf" download>chest_pt_no_vitals.pdf</a>, and one month in two files: <a href="samples/march_part1.pdf" download>march_part1.pdf</a> + <a href="samples/march_part2.pdf" download>march_part2.pdf</a>, and a month with lines over the unit limit to review: <a href="samples/over_limit.pdf" download>over_limit.pdf</a></p>
+      <p>
+        <label for="file-input" class="file-pick">Or choose PDFs</label>
+        <input id="file-input" type="file" accept="application/pdf,.pdf" multiple>
+      </p>
+      <p id="parse-status" class="parse-status" role="status" aria-live="polite" hidden></p>
+      <div id="parse-result" class="parse-result" hidden>
+        <p id="parse-counts"></p>
+        <p>Period: <strong id="parse-period"></strong></p>
+      </div>
+      <p id="parse-error" class="form-error" role="alert" hidden></p>
+    </section>
+
+    <section id="month-view" class="card month-view" hidden>
+      <h2>The month by patient: <span id="month-period"></span></h2>
+      <p id="month-totals" class="month-totals"></p>
+      <p id="month-checks" class="note month-checks"></p>
+      <div id="month-review" class="month-review" hidden></div>
+      <p class="claim-download">
+        <button id="download-claim" type="button" disabled>Download claim file</button>
+        <span id="download-note" class="note"></span>
+      </p>
+      <div id="month-dropped" class="month-dropped" hidden></div>
+      <div id="month-patients"></div>
+    </section>
+  </main>
+  <script src="config.js"></script>
+  <script src="vendor/supabase-js/supabase.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

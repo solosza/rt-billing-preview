@@ -1,0 +1,97 @@
+{
+  "pyodide": {
+    "version": "314.0.8",
+    "files": [
+      {
+        "file": "pyodide.js",
+        "sha256": "d4e1e0f06c29162eadf0c3f323c746884242b257d1faa94760442a4ac929e9a1"
+      },
+      {
+        "file": "pyodide.mjs",
+        "sha256": "1bb8cc14f9405aaa7cd4e00c12edd0a8539de9cc026618d6ee5a9663f367dc70"
+      },
+      {
+        "file": "pyodide.asm.mjs",
+        "sha256": "22514b8be6980e28a02c8b1d6387ce8dfe666fc4edf8d547cff5dce29ff4d972"
+      },
+      {
+        "file": "pyodide.asm.wasm",
+        "sha256": "e14d49ceca9b4a0e274ea918f3a898de2d3880b6e5573a6cfe1a2267ecc70329"
+      },
+      {
+        "file": "python_stdlib.zip",
+        "sha256": "2bd3394a145bfbbe5bbc9d9d6ab9136abbb986c6fef6c142b3a2962227aa5c28"
+      },
+      {
+        "file": "pyodide-lock.json",
+        "sha256": "5dc2fc119108bc148c7457dc86e7675b5c87e1cafd420b9c34c1eaef7b36c010"
+      },
+      {
+        "file": "package.json",
+        "sha256": "cf0265c994f7de049944185538891e5d5c362ebef249e08b145ce64c3a562dd6"
+      }
+    ]
+  },
+  "lock_packages": [
+    {
+      "name": "pyyaml",
+      "version": "6.0.3",
+      "file": "pyyaml-6.0.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "sha256": "a05d2a48c13ed72a8c60c73b30b753a25c3a591bb66c15428b7e95e69a9e806f"
+    },
+    {
+      "name": "pillow",
+      "version": "12.2.0",
+      "file": "pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+      "sha256": "e29838b7a756e4ee0f27a9cfa9a387ee0dfa2e9dd44be2dd595130b9f9d93ac3"
+    },
+    {
+      "name": "charset-normalizer",
+      "version": "3.4.7",
+      "file": "charset_normalizer-3.4.7-py3-none-any.whl",
+      "sha256": "9e437ef92fa51f06eedeb1ef092c0a887bd24fe0d40b1e900191117ce1653121"
+    },
+    {
+      "name": "micropip",
+      "version": "0.11.1",
+      "file": "micropip-0.11.1-py3-none-any.whl",
+      "sha256": "e2d52886594fd4cd0d0847110a1c34ae0134d3a970eb4496d3b5eb31ee2d8af6"
+    }
+  ],
+  "wheels": [
+    {
+      "name": "pdfminer.six",
+      "version": "20260107",
+      "file": "pdfminer_six-20260107-py3-none-any.whl",
+      "sha256": "366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9"
+    },
+    {
+      "name": "pdfplumber",
+      "version": "0.11.10",
+      "file": "pdfplumber-0.11.10-py3-none-any.whl",
+      "sha256": "7741ea81bf165b474b153e6789d10d18e06b6ddcf3ec84289c3ef2fed6802580"
+    },
+    {
+      "name": "rt-billing-engine",
+      "version": "1.0.0rc2",
+      "file": "rt_billing_engine-1.0.0rc2-py3-none-any.whl",
+      "sha256": "aa337f87504bcf6696cfe205819b257365e730a38ab343f78e3440a9d67e58f6"
+    }
+  ],
+  "supabase_js": {
+    "version": "2.120.1",
+    "files": [
+      {
+        "file": "supabase.js",
+        "sha256": "cd6b2c20154d569a06b18f3e73493db0e2d59b2ae44dd8317a046a8613ca5246"
+      },
+      {
+        "file": "LICENSE",
+        "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936"
+      }
+    ]
+  },
+  "mock_auth": {
+    "file": "mock-auth/test-account.json"
+  }
+}

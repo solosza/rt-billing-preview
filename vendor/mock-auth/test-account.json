@@ -1,0 +1,7 @@
+{
+  "_note": "Synthetic test account for the mock auth stub (config.js mode 'mock'). Not a real person or a real credential.",
+  "email": "riley.tester@example.test",
+  "password": "synthetic-preview-488",
+  "display_name": "Riley Tester",
+  "user_id": "00000000-0000-4000-8000-000000000488"
+}
