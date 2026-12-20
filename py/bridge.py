@@ -196,7 +196,96 @@ def parse_many(pdfs) -> Parsed:
             os.unlink(path)
 
 
-def bill(parsed: Parsed, excluded=()) -> dict:
+# ==== Plain words (488 round 4: the biller found the review screen confusing) ====
+
+CODE_NAMES = {
+    "31720": "airway suctioning", "94010": "spirometry", "94060": "spirometry before and after a breathing treatment",
+    "94640": "breathing treatment (nebulizer)", "94660": "CPAP/BiPAP setup and management",
+    "94664": "inhaler or nebulizer teaching", "94667": "chest PT, first visit", "94668": "chest PT",
+    "94669": "chest wall vest", "94761": "pulse oximetry", "94762": "overnight pulse oximetry",
+    "G0237": "breathing muscle training", "G0238": "breathing exercises, one on one",
+    "G0239": "breathing exercises, group",
+}
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def code_name(code) -> str:
+    name = CODE_NAMES.get(str(code))
+    return f"{name} ({code})" if name else str(code)
+
+
+def _day(iso) -> str:
+    if not iso:
+        return ""
+    y, m, d = (int(x) for x in str(iso).split("-"))
+    return f"{_MONTHS[m - 1]} {d}"
+
+
+def _units_on(lines, mrn, code, iso) -> int:
+    return sum(ln.units for ln in lines if ln.mrn == mrn and ln.code == code and ln.service_date.isoformat() == iso)
+
+
+def plain_finding(f, lines) -> str:
+    """One sentence: what is wrong and what to do. No rule ids, no jargon."""
+    iso = f.service_date.isoformat() if f.service_date else None
+    day = _day(iso)
+    msg = f.message or ""
+    if f.rule_id == "mue_exceeded":
+        m = re.search(r" is (\d+) units; the .*? is (\d+)", msg)
+        units, limit = (m.group(1), m.group(2)) if m else (_units_on(lines, f.mrn, f.code, iso), "?")
+        return (f"{day}: {code_name(f.code)} billed {units} times, the limit is {limit} a day. "
+                f"Drop the line or confirm it if the chart shows every session.")
+    if f.rule_id == "chest_wall_combined_units_over_5":
+        m = re.search(r" is (\d+);", msg)
+        total = m.group(1) if m else "more than 5"
+        return (f"{day}: chest PT (94667 + 94668) billed {total} times in total, the limit is 5 a day. "
+                f"Drop the line or confirm it.")
+    if f.rule_id == "initial_94667_more_than_once":
+        return f"{day}: chest PT first visit (94667) is billed more than once. Keep one and drop the others."
+    if f.rule_id == "missing_icd10":
+        return (f"{day}: {code_name(f.code)} has no diagnosis code (ICD-10) on its order. "
+                f"Add the diagnosis to the order in PCC and run the report again, or drop the line.")
+    if f.rule_id == "overlapping_charges":
+        return f"{day}: {code_name(f.code)} is billed twice for the same treatment. Drop the extra line."
+    if f.rule_id == "ptp_conflict":
+        m = re.search(r": (\S+) cannot be billed on the same date as (\S+)\.", msg)
+        a, b = (m.group(1), m.group(2)) if m else (f.code, "another code")
+        return f"{day}: {code_name(a)} and {code_name(b)} can't both be billed on the same day. Drop one of them."
+    if f.rule_id == "ptp_modifier_59":
+        m = re.match(r"(\S+) and (\S+) for ", msg)
+        a, b = (m.group(1), m.group(2)) if m else ("two codes", f.code)
+        return (f"{day}: {code_name(a)} and {code_name(b)} on the same day, so modifier 59 was added to {b}. "
+                f"Check the chart shows they were given at different times.")
+    if f.rule_id == "chest_wall_94668_no_vitals":
+        return (f"{day}: chest PT with no breathing vitals charted that day. "
+                f"Check the chart before you send the file; this does not block it.")
+    if f.rule_id == "ptp_table_missing":
+        return "Code pairs were not checked this month. Ask support to load the pair table."
+    return re.sub(r"\s+", " ", msg)
+
+
+EXCEPTION_PLAIN = {
+    "missing_minutes": "A timed treatment is marked given but has no minutes. Nothing is billed for it; add the minutes in PCC and run the report again, or leave it out.",
+    "unreadable_cell": "A mark in the PDF could not be read. Check that day in PCC; nothing is billed for it until it is fixed.",
+    "unreadable_minutes": "A minutes entry could not be read. Check it in PCC; nothing is billed for it until it is fixed.",
+    "minutes_out_of_range": "A minutes entry is outside 1 to 180. Check it in PCC; nothing is billed for it.",
+    "missing_mrn": "A page has no MRN, so its treatments can't be billed. Check the patient in PCC and run the report again.",
+    "identity_conflict": "Two different patients appear on the same page or MRN. Check the PDF; those treatments are not billed.",
+    "unmapped_order": "An order didn't match any billing code. Check the order; nothing is billed for it.",
+    "day_conflict": "Two copies of the report disagree about a day. Nothing is billed for that day until it is checked.",
+    "day_header": "The day columns in the PDF could not be read. Run the report again from PCC.",
+    "no_mar_grid": "A page has no treatment grid. Check that the right report was downloaded.",
+    "invalid_icd10": "A diagnosis code on an order is not a valid ICD-10 code. Fix it in PCC.",
+}
+
+
+def plain_exception(e) -> str:
+    lead = EXCEPTION_PLAIN.get(e.kind, "Something in the PDF needs a look.")
+    page = getattr(e.source_ref, "page", None) if e.source_ref else None
+    return lead + (f" (PDF page {page})" if page else "")
+
+
+def bill(parsed: Parsed, excluded=(), holds=None) -> dict:
     """Bill the parsed month: engine.prepare over the in-memory store with the house check tables, plus the
     parser's own findings, rendered with the claim writer's store-free _render. `excluded` (treatment ids)
     are lines a reviewer dropped: the engine leaves them unbilled as review:removed (session.prepare_month
@@ -216,14 +305,28 @@ def bill(parsed: Parsed, excluded=()) -> dict:
     result = parsed.result
     batch = prepare(store.orders(), store.current_treatments(), house_context(), result.diagnoses,
                     excluded=excluded)
+    from rt_billing.holds import load_holds, split_held
+
+    if type(holds).__name__ in ("JsNull", "JsUndefined"):  # JS null / undefined: use the engine setting
+        holds = None
+    if hasattr(holds, "to_py"):
+        holds = holds.to_py()
+    holds = load_holds() if holds is None else {str(k): str(v) for k, v in dict(holds).items()}
+    kept, held_lines = split_held(batch.lines, holds)
     billed = {t for ln in batch.lines for t in ln.treatment_ids}
     parser = [f for f in result.findings if f.mrn is None or set(f.refs) & billed]
     findings = sorted({finding_sort_key(f): f for f in (*batch.findings, *parser)}.values(), key=finding_sort_key)
     spec = load_spec()
-    claim_text = "".join(r + spec.terminator for r in _render(batch.lines, spec))
+    claim_text = "".join(r + spec.terminator for r in _render(kept, spec))
     times = {t.treatment_id: t for t in result.treatments}
-    lines = [_line(ln, times) for ln in sorted(batch.lines, key=lambda ln: (ln.mrn, ln.service_date, ln.code))]
+    order_text = {o.order_key: o.order_text for o in result.orders}
+    names = {p.mrn: p.display_name for p in result.patients}
+    order = lambda ln: (ln.mrn, ln.service_date, ln.code)  # noqa: E731
+    lines = [_line(ln, times, order_text, names) for ln in sorted(kept, key=order)]
+    held = [{**_line(ln, times, order_text, names), "held_reason": holds[ln.code]} for ln in sorted(held_lines, key=order)]
     _split_times(lines)
+    _split_times(held)
+    findings = _without_repeats(findings, batch.lines)
     review_items = ([review_finding(f, batch.lines) for f in findings]
                     + [review_exception(e) for e in (*result.exceptions, *batch.exceptions)])
     dropped = [_dropped(t, times) for t in sorted(excluded) if t in times]
@@ -233,15 +336,29 @@ def bill(parsed: Parsed, excluded=()) -> dict:
         "claim_file_name": default_file_name(date(y, m, 1), FACILITY_ID, spec),
         "lines": lines,
         "review_items": review_items,
-        "patients": by_patient(result.patients, lines, review_items),
+        "patients": by_patient(result.patients, lines, review_items, held),
+        "held": held,
+        "holds": [{"code": c, "name": code_name(c), "reason": r, "lines": sum(1 for h in held if h["code"] == c)}
+                  for c, r in sorted(holds.items())],
         "month_review_count": sum(1 for i in review_items if not i.get("mrn")),
         "blocking_count": sum(1 for i in review_items if i["blocking"]),
         "dropped": dropped,
         "checks": {"tables": HOUSE_QUARTER,
                    "mue": "CMS facility outpatient MUE (2026 Q4), 94640 house limit 4",
-                   "pairs": "the workbook's 162 code pairs (CMS PTP files not loaded)"},
+                   "pairs": "the workbook's 162 code pairs (CMS PTP files not loaded)",
+                   "plain": "Checked against Medicare's daily limits for each code and the code pairs from your billing spreadsheet."},
         "claim_text": claim_text,
     }
+
+
+def _without_repeats(findings, lines) -> list:
+    """Round 4: when chest PT is only 94668 that day, the combined 94667+94668 cap and the 94668 daily limit say
+    the same thing twice; keep the 94668 one. Both stay when a 94667 is billed that day."""
+    mue_days = {(f.mrn, f.service_date) for f in findings if f.rule_id == "mue_exceeded" and f.code == "94668"}
+    with_initial = {(ln.mrn, ln.service_date) for ln in lines if ln.code == "94667"}
+    return [f for f in findings if not (f.rule_id == "chest_wall_combined_units_over_5"
+                                        and (f.mrn, f.service_date) in mue_days
+                                        and (f.mrn, f.service_date) not in with_initial)]
 
 
 def _item_id(*parts) -> str:
@@ -261,7 +378,8 @@ def review_finding(f, lines) -> dict:
         if hit and ln.mrn == f.mrn:
             drops.setdefault(ln.code, set()).update(ln.treatment_ids)
     rule = blocking_rule(f.rule_id, f.refs)
-    item.update(id=_item_id("finding", f.rule_id, f.mrn, f.code, f.service_date, f.message, *sorted(f.refs)),
+    item.update(plain=plain_finding(f, lines),
+                id=_item_id("finding", f.rule_id, f.mrn, f.code, f.service_date, f.message, *sorted(f.refs)),
                 blocking=f.severity == "error", confirmable=rule is None,
                 why_not_confirmable=rule.why if rule else None,
                 drop_options=[{"code": c, "treatment_ids": sorted(ids)} for c, ids in sorted(drops.items())])
@@ -272,7 +390,7 @@ def review_exception(e) -> dict:
     """An exception (something the engine could not bill or read) as a review item. It blocks until a
     reviewer notes it; nothing of it is billed either way, so there is nothing to drop."""
     item = {"type": "exception", **_exception(e)}
-    item.update(id=_item_id("exception", e.kind, item["page"], e.detail), blocking=True, confirmable=True,
+    item.update(plain=plain_exception(e), id=_item_id("exception", e.kind, item["page"], e.detail), blocking=True, confirmable=True,
                 why_not_confirmable=None, drop_options=[], mrn=None, severity="error")
     return item
 
@@ -282,15 +400,17 @@ def _dropped(tid: str, times: dict) -> dict:
     return {"treatment_id": tid, "mrn": t.mrn, "service_date": t.service_date.isoformat()}
 
 
-def by_patient(patients, lines: list, review_items: list) -> list:
+def by_patient(patients, lines: list, review_items: list, held: list = ()) -> list:
     """Story S1.5: the month view's rows. One entry per patient with billed lines or items to review,
     ordered by MRN: {mrn, name, lines (code, service_date, units, ...), review_count}. Review items
     with no MRN (month-level exceptions) are not counted against any patient."""
     names = {p.mrn: p.display_name for p in patients}
-    mrns = sorted({ln["mrn"] for ln in lines} | {i["mrn"] for i in review_items if i.get("mrn")})
+    mrns = sorted({ln["mrn"] for ln in lines} | {i["mrn"] for i in review_items if i.get("mrn")}
+                  | {h["mrn"] for h in held})
     return [{"mrn": mrn,
              "name": names.get(mrn) or "",
              "lines": [ln for ln in lines if ln["mrn"] == mrn],
+             "held": [h for h in held if h["mrn"] == mrn],
              "review_count": sum(1 for i in review_items if i.get("mrn") == mrn)}
             for mrn in mrns]
 
@@ -309,7 +429,7 @@ def _split_times(lines: list) -> None:
                 g["times"] = [shared[i]]
 
 
-def _line(ln, times=None) -> dict:
+def _line(ln, times=None, order_text=None, names=None) -> dict:
     """One billed line. `times` maps treatment_id -> Treatment; the line lists the HHMM row labels (times given)
     and, for timed codes, the minutes recorded,
     so the month view can tell apart two lines with the same code and date (round 2 finding)."""
@@ -317,9 +437,11 @@ def _line(ln, times=None) -> dict:
     treated = [times[t] for t in ln.treatment_ids if t in times]
     given = sorted({t.source_ref.row_label for t in treated if re.fullmatch(r"\d{4}", t.source_ref.row_label or "")})
     minutes = sum(t.quantity.value for t in treated if t.quantity.kind == "minutes") or None
-    return {"mrn": ln.mrn, "code": ln.code, "service_date": ln.service_date.isoformat(), "units": ln.units,
+    orders = sorted({(order_text or {}).get(t.order_key, "") for t in treated} - {""})
+    return {"mrn": ln.mrn, "name": (names or {}).get(ln.mrn, ""), "code": ln.code, "code_name": code_name(ln.code),
+            "service_date": ln.service_date.isoformat(), "units": ln.units,
             "modifiers": list(ln.modifiers), "icd10": list(ln.icd10), "treatment_ids": list(ln.treatment_ids),
-            "times": given, "minutes": minutes}
+            "times": given, "minutes": minutes, "order_text": orders}
 
 
 def _finding(f) -> dict:

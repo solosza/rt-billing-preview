@@ -8,6 +8,9 @@
 //                   owner creates it and fills in the two values below (488 morning gate).
 window.RT_PREVIEW_CONFIG = {
   mode: "mock",
+  // Billing holds (488): null = the engine's setting (rules/billing_holds.yaml: 94640 paused by corporate).
+  // To bill 94640 again before the engine is updated, set holds: {} (no holds).
+  holds: null,
   SUPABASE_URL: "https://YOUR-PROJECT-REF.supabase.co",
   SUPABASE_ANON_KEY: "YOUR-SUPABASE-ANON-KEY",
 };

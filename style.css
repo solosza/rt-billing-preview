@@ -231,3 +231,14 @@ tr.needs-review td { background: #fef3c7; }
 .dropped-list { margin: 0; padding-left: 18px; }
 .dropped-list button { font-size: 13px; padding: 1px 8px; margin-left: 6px; }
 .month-checks { margin-top: 0; }
+
+/* Round 4: the biller's checks per line, held lines */
+table.lines td.order-text { font-size: 12px; color: #475569; max-width: 280px; }
+table.lines td.icd10, table.lines td.mrn { white-space: nowrap; }
+table.held { opacity: .75; }
+.held-heading, .month-holds { margin: 8px 0 4px; padding: 6px 10px; background: #fef9c3; border-radius: 4px; font-size: 14px; }
+
+.card.month-view { max-width: 72rem; }
+.table-wrap { overflow-x: auto; }
+table.lines td { vertical-align: top; }
+table.lines td:nth-child(7) { white-space: nowrap; }

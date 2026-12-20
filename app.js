@@ -258,7 +258,12 @@ function timesLabel(times, minutes) {
 // only where the engine's review policy allows) or drops the line it points at; a warning is listed and
 // never blocks. Decisions live in window.rtPreview.decisions (item id -> "confirm" | "drop") and the
 // dropped treatments in window.rtPreview.excluded; a drop re-bills the month without them.
+// Round 4 (the biller: "I dont understand what its telling me to review"): every item shows one plain sentence,
+// what is wrong and what to do, built by the bridge (item.plain). No rule ids on screen.
 function reviewText(item) {
+  if (item.plain) {
+    return String(item.plain);
+  }
   if (item.type === "exception") {
     return item.page ? `${item.detail} (page ${item.page})` : String(item.detail);
   }
@@ -361,32 +366,50 @@ function patientBlock(p, items = []) {
   }
   const flagged = new Set(mine.filter((i) => i.blocking && i.code && i.service_date)
     .map((i) => `${i.code}|${i.service_date}`));
+  // Round 4: each row shows what the biller checks before sending (name, MRN, ICD-10, code, modifier, units) and
+  // the order text the code came from (the PDFs carry no CPT codes; the engine maps the order's words).
   if (p.lines.length) {
-    const table = el("table", { class: "lines" });
-    const head = el("tr");
-    head.append(el("th", {}, "Code"), el("th", {}, "Modifier"), el("th", {}, "Date"), el("th", {}, "Given"),
-      el("th", { class: "units" }, "Units"));
-    const thead = el("thead");
-    thead.append(head);
-    table.append(thead);
-    const body = el("tbody");
-    for (const ln of p.lines) {
-      const mods = (ln.modifiers || []).map(modifierLabel).join(", ");
-      const row = el("tr", { "data-code": ln.code, "data-date": ln.service_date, "data-units": String(ln.units),
-        "data-modifiers": (ln.modifiers || []).join(" ") });
-      if (flagged.has(`${ln.code}|${ln.service_date}`)) {
-        row.classList.add("needs-review");
-        row.title = "An item to review points at this line";
-      }
-      row.append(el("td", {}, ln.code), el("td", { class: "modifier" }, mods || "\u2014"),
-        el("td", {}, dayLabel(ln.service_date)), el("td", { class: "times" }, timesLabel(ln.times, ln.minutes)),
-        el("td", { class: "units" }, String(ln.units)));
-      body.append(row);
-    }
-    table.append(body);
-    block.append(table);
+    block.append(linesTable(p.lines, flagged, "lines"));
+  }
+  if ((p.held || []).length) {
+    block.append(el("p", { class: "held-heading" },
+      `${plural(p.held.length, "line")} held out of the claim file: ${p.held[0].held_reason}`));
+    block.append(linesTable(p.held, new Set(), "lines held"));
   }
   return block;
+}
+
+function linesTable(lines, flagged, cls) {
+  const table = el("table", { class: cls });
+  const head = el("tr");
+  for (const h of ["Patient", "MRN", "ICD-10", "Code", "Modifier", "Units", "Date", "Given", "From the order"]) {
+    head.append(el("th", h === "Units" ? { class: "units" } : {}, h));
+  }
+  const thead = el("thead");
+  thead.append(head);
+  table.append(thead);
+  const body = el("tbody");
+  for (const ln of lines) {
+    const mods = (ln.modifiers || []).map(modifierLabel).join(", ");
+    const row = el("tr", { "data-code": ln.code, "data-date": ln.service_date, "data-units": String(ln.units),
+      "data-modifiers": (ln.modifiers || []).join(" ") });
+    if (flagged.has(`${ln.code}|${ln.service_date}`)) {
+      row.classList.add("needs-review");
+      row.title = "An item to review points at this line";
+    }
+    const codeCell = el("td", { class: "code" }, ln.code);
+    codeCell.title = ln.code_name || ln.code;
+    row.append(el("td", { class: "name" }, ln.name || "\u2014"), el("td", { class: "mrn" }, ln.mrn),
+      el("td", { class: "icd10" }, (ln.icd10 || []).join(", ") || "missing"), codeCell,
+      el("td", { class: "modifier" }, mods || "\u2014"), el("td", { class: "units" }, String(ln.units)),
+      el("td", {}, dayLabel(ln.service_date)), el("td", { class: "times" }, timesLabel(ln.times, ln.minutes)),
+      el("td", { class: "order-text" }, (ln.order_text || []).map((t) => t.replace(/\s+/g, " ")).join(" | ") || "\u2014"));
+    body.append(row);
+  }
+  table.append(body);
+  const wrap = el("div", { class: "table-wrap" });
+  wrap.append(table);
+  return wrap;
 }
 
 function droppedList() {
@@ -420,9 +443,15 @@ function showMonth(billed) {
     `${plural(patients.length, "patient")}, ${plural(billed.lines.length, "billed line")}, ` +
     `${plural(units, "unit")}, ${plural(billed.review_items.length, "item")} to review ` +
     `(${open} still open, ${plural(notes, "note")})`;
+  const holdNote = document.getElementById("month-holds");
+  const activeHolds = (billed.holds || []).filter((h) => h.lines > 0);
+  holdNote.textContent = activeHolds.map((h) => `${h.name}: ${h.reason}. ${plural(h.lines, "line")} held out of the claim file `
+    + "and listed under each patient. When the pause is lifted, the setting is switched off and they are billed again.").join(" ");
+  holdNote.hidden = activeHolds.length === 0;
   const checks = billed.checks || {};
-  document.getElementById("month-checks").textContent = checks.mue
-    ? `Checked against: unit limits from the ${checks.mue}; code pairs from ${checks.pairs}.` : "";
+  const monthChecks = document.getElementById("month-checks");
+  monthChecks.textContent = checks.plain || "";
+  monthChecks.title = checks.mue ? `Unit limits: ${checks.mue}. Code pairs: ${checks.pairs}.` : "";
   const monthReview = document.getElementById("month-review");
   monthReview.textContent = billed.month_review_count
     ? `${plural(billed.month_review_count, "item")} to review for the month as a whole` : "";
@@ -489,10 +518,13 @@ document.getElementById("download-claim").addEventListener("click", downloadClai
 function billMonth(parsed) {
   let proxy = null;
   let excludedPy = null;
+  let holdsPy = null;
   try {
     const rt = decisions();
     excludedPy = rt.pyodide.toPy([...rt.excluded]);
-    proxy = rt.bridge.bill(parsed, excludedPy);
+    const cfgHolds = (window.RT_PREVIEW_CONFIG || {}).holds;
+    holdsPy = cfgHolds == null ? undefined : rt.pyodide.toPy(cfgHolds);
+    proxy = rt.bridge.bill(parsed, excludedPy, holdsPy);
     const billed = proxy.toJs({ dict_converter: Object.fromEntries });
     rt.billed = billed;
     showMonth(billed);
@@ -503,7 +535,7 @@ function billMonth(parsed) {
     showParseState("parsed", { error: "The month was read but could not be billed. Try the file again." });
     document.body.dataset.month = "error";
   } finally {
-    for (const p of [proxy, excludedPy]) {
+    for (const p of [proxy, excludedPy, holdsPy]) {
       if (p && typeof p.destroy === "function") {
         p.destroy();
       }
