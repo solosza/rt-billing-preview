@@ -261,7 +261,59 @@ def plain_finding(f, lines) -> str:
                 f"Check the chart before you send the file; this does not block it.")
     if f.rule_id == "ptp_table_missing":
         return "Code pairs were not checked this month. Ask support to load the pair table."
+    if f.rule_id == "daily_limit_applied":
+        return (f"{day}: {code_name(f.code)} is charted on more than one order that day; it is billed once, "
+                f"the daily limit. Nothing to do unless the chart is wrong.")
     return re.sub(r"\s+", " ", msg)
+
+
+# Round 5 (488, real December files): one item per patient and code for findings that repeat every day.
+GROUPED_RULES = {
+    "missing_icd10": "{name} has no qualifying diagnosis code (ICD-10) on its order, on {n} days ({span}). "
+                     "Add the diagnosis to the order in PCC and run the report again, or drop these lines.",
+    "daily_limit_applied": "{name} is charted on more than one order on {n} days ({span}); each day is billed "
+                           "once, the daily limit. Nothing to do unless the chart is wrong.",
+}
+
+
+def _span(isos) -> str:
+    days = sorted(isos)
+    return _day(days[0]) if len(days) == 1 else f"{_day(days[0])} to {_day(days[-1])}"
+
+
+def group_items(items: list) -> list:
+    """Fold per-day items of GROUPED_RULES into one item per (rule, patient, code); others pass through."""
+    out, groups = [], {}
+    for item in items:
+        key = (item.get("rule_id"), item.get("mrn"), item.get("code"))
+        if item.get("type") != "finding" or key[0] not in GROUPED_RULES or not item.get("mrn"):
+            out.append(item)
+            continue
+        if key not in groups:
+            groups[key] = []
+            out.append(key)  # placeholder keeps the first position
+        groups[key].append(item)
+    result = []
+    for entry in out:
+        if not isinstance(entry, tuple):
+            result.append(entry)
+            continue
+        members = groups[entry]
+        if len(members) == 1:
+            result.append(members[0])
+            continue
+        first = members[0]
+        ids = sorted({t for m in members for o in m["drop_options"] for t in o["treatment_ids"]})
+        dates = [m["service_date"] for m in members if m.get("service_date")]
+        result.append({**first,
+                       "plain": GROUPED_RULES[entry[0]].format(name=code_name(entry[2]), n=len(members), span=_span(dates)),
+                       "message": f"{len(members)} days: " + first["message"],
+                       "service_date": None, "days": sorted(dates),
+                       "refs": sorted({r for m in members for r in m["refs"]}),
+                       "id": _item_id("group", *entry, *sorted(m["id"] for m in members)),
+                       "confirmable": all(m["confirmable"] for m in members),
+                       "drop_options": [{"code": entry[2], "treatment_ids": ids}] if ids else []})
+    return result
 
 
 EXCEPTION_PLAIN = {
@@ -280,6 +332,11 @@ EXCEPTION_PLAIN = {
 
 
 def plain_exception(e) -> str:
+    if e.kind == "minutes_without_given_mark":
+        m = re.match(r"day (\d+)", e.detail or "")
+        day = f"Day {m.group(1)}: " if m else ""
+        return (day + "minutes are charted but there is no given mark that day. Check the chart in PCC; "
+                "nothing is billed for those minutes.")
     lead = EXCEPTION_PLAIN.get(e.kind, "Something in the PDF needs a look.")
     page = getattr(e.source_ref, "page", None) if e.source_ref else None
     return lead + (f" (PDF page {page})" if page else "")
@@ -327,7 +384,7 @@ def bill(parsed: Parsed, excluded=(), holds=None) -> dict:
     _split_times(lines)
     _split_times(held)
     findings = _without_repeats(findings, batch.lines)
-    review_items = ([review_finding(f, batch.lines) for f in findings]
+    review_items = (group_items([review_finding(f, batch.lines) for f in findings])
                     + [review_exception(e) for e in (*result.exceptions, *batch.exceptions)])
     dropped = [_dropped(t, times) for t in sorted(excluded) if t in times]
     y, m = result.period

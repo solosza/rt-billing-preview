@@ -75,7 +75,7 @@
       "name": "rt-billing-engine",
       "version": "1.0.0rc2",
       "file": "rt_billing_engine-1.0.0rc2-py3-none-any.whl",
-      "sha256": "71a711f580e7a615848acb5630334aab3d6e92f5256629207ace42b8249f4941"
+      "sha256": "9c7f104b378b345ad67e7a71220e5131b7a94cebf9c1c829082bf5c01689d9d8"
     }
   ],
   "supabase_js": {
